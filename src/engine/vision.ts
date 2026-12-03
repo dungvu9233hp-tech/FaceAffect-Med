@@ -18,7 +18,8 @@ async function fetchModel(): Promise<Uint8Array> {
       const r = await fetch(url);
       if (!r.ok) throw new Error(`${r.status} ${url}`);
       const buf = new Uint8Array(await r.arrayBuffer());
-      if (buf.length < 100000 || buf[0] !== 0x50 || buf[1] !== 0x4b) throw new Error(`Không phải tệp .task hợp lệ: ${url}`);
+      // .task có thể là FlatBuffer TFLite kèm ZIP ở cuối, nên không kiểm tra chữ ký đầu tệp; chỉ loại trang HTML/lỗi
+      if (buf.length < 100000 || buf[0] === 0x3c) throw new Error(`Không phải tệp model hợp lệ: ${url}`);
       return buf;
     } catch (e) {
       lastErr = e;
@@ -33,11 +34,30 @@ export async function createLandmarker(mode: 'VIDEO' | 'IMAGE', onStatus?: (s: s
   onStatus?.('Đang tải MediaPipe WASM…');
   fileset ??= await FilesetResolver.forVisionTasks(`${BASE}vendor/mediapipe`);
   onStatus?.('Đang tải model Face Landmarker…');
-  modelBytes ??= fetchModel();
-  const bytes = await modelBytes;
-  const make = (delegate: 'GPU' | 'CPU') =>
+  modelBytes ??= fetchModel().catch((e) => {
+    modelBytes = null;
+    throw e;
+  });
+  let bytes: Uint8Array | null = null;
+  try {
+    bytes = await modelBytes;
+  } catch (e) {
+    console.warn(e);
+  }
+  const base = (delegate: 'GPU' | 'CPU', useBuffer: boolean) =>
+    useBuffer && bytes ? { modelAssetBuffer: bytes, delegate } : { modelAssetPath: LANDMARKER_URLS[LANDMARKER_URLS.length - 1], delegate };
+  const make = async (delegate: 'GPU' | 'CPU') => {
+    try {
+      return await create(delegate, true);
+    } catch (e) {
+      if (!bytes) throw e;
+      console.warn('Nạp model từ bộ nhớ lỗi, thử tải trực tiếp từ URL', e);
+      return await create(delegate, false);
+    }
+  };
+  const create = (delegate: 'GPU' | 'CPU', useBuffer: boolean) =>
     FaceLandmarker.createFromOptions(fileset!, {
-      baseOptions: { modelAssetBuffer: bytes, delegate },
+      baseOptions: base(delegate, useBuffer),
       runningMode: mode,
       numFaces: 3,
       outputFaceBlendshapes: true,
