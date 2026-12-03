@@ -90,14 +90,19 @@ export function deepMerge<T>(base: T, patch: unknown): T {
   return out as T;
 }
 
-export function loadConfig(): Config {
+/** Mặc định cho điện thoại: model cảm xúc nhẹ (8 MB) và suy luận thưa hơn */
+export function mobileDefaults(): Config {
+  return deepMerge(DEFAULT_CONFIG, { emotionModel: 'mbf_va_mtl', emotionIntervalMs: 250 });
+}
+
+export function loadConfig(mobile = false): Config {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) return deepMerge(DEFAULT_CONFIG, JSON.parse(raw));
   } catch {
     /* bỏ qua */
   }
-  return structuredClone(DEFAULT_CONFIG);
+  return mobile ? mobileDefaults() : structuredClone(DEFAULT_CONFIG);
 }
 
 export function saveConfig(c: Config): void {

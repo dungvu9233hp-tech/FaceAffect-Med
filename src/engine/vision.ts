@@ -1,12 +1,13 @@
 import { FaceLandmarker, FilesetResolver, FaceLandmarkerResult } from '@mediapipe/tasks-vision';
 import { Pose } from '../core/analyzer';
+import { fetchBytes } from './loader';
 
 const BASE = import.meta.env.BASE_URL;
 /** Model chính thức của Google (tải trực tiếp trong trình duyệt người dùng) */
 export const LANDMARKER_URLS = [
-  `${BASE}models/face_landmarker.task`, // nếu bạn tự đặt bản sao vào public/models
   'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
 ];
+const MP_WASM = `${BASE}vendor/mediapipe/vision_wasm_internal.wasm`;
 export const LANDMARKER_VERSION = 'face_landmarker float16/1 (MediaPipe Tasks Vision 0.10.x)';
 
 let fileset: Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>> | null = null;
@@ -15,9 +16,7 @@ async function fetchModel(): Promise<Uint8Array> {
   let lastErr: unknown = null;
   for (const url of LANDMARKER_URLS) {
     try {
-      const r = await fetch(url);
-      if (!r.ok) throw new Error(`${r.status} ${url}`);
-      const buf = new Uint8Array(await r.arrayBuffer());
+      const buf = await fetchBytes(url, 3_760_000);
       // .task có thể là FlatBuffer TFLite kèm ZIP ở cuối, nên không kiểm tra chữ ký đầu tệp; chỉ loại trang HTML/lỗi
       if (buf.length < 100000 || buf[0] === 0x3c) throw new Error(`Không phải tệp model hợp lệ: ${url}`);
       return buf;
@@ -30,14 +29,22 @@ async function fetchModel(): Promise<Uint8Array> {
 
 let modelBytes: Promise<Uint8Array> | null = null;
 
-export async function createLandmarker(mode: 'VIDEO' | 'IMAGE', onStatus?: (s: string) => void): Promise<FaceLandmarker> {
-  onStatus?.('Đang tải MediaPipe WASM…');
-  fileset ??= await FilesetResolver.forVisionTasks(`${BASE}vendor/mediapipe`);
-  onStatus?.('Đang tải model Face Landmarker…');
+/** Tải trước (song song) WASM MediaPipe và model Face Landmarker, có báo tiến độ */
+export function preloadLandmarker() {
+  void fetchBytes(MP_WASM, 10_000_000).catch(() => {});
   modelBytes ??= fetchModel().catch((e) => {
     modelBytes = null;
     throw e;
   });
+  modelBytes.catch(() => {});
+}
+
+export async function createLandmarker(mode: 'VIDEO' | 'IMAGE', onStatus?: (s: string) => void, mobile = false): Promise<FaceLandmarker> {
+  onStatus?.('Đang chuẩn bị MediaPipe…');
+  preloadLandmarker();
+  await fetchBytes(MP_WASM, 10_000_000).catch(() => {});
+  fileset ??= await FilesetResolver.forVisionTasks(`${BASE}vendor/mediapipe`);
+  onStatus?.('Đang nạp model Face Landmarker…');
   let bytes: Uint8Array | null = null;
   try {
     bytes = await modelBytes;
@@ -59,7 +66,7 @@ export async function createLandmarker(mode: 'VIDEO' | 'IMAGE', onStatus?: (s: s
     FaceLandmarker.createFromOptions(fileset!, {
       baseOptions: base(delegate, useBuffer),
       runningMode: mode,
-      numFaces: 3,
+      numFaces: mobile ? 1 : 3,
       outputFaceBlendshapes: true,
       outputFacialTransformationMatrixes: true,
       minFaceDetectionConfidence: 0.5,

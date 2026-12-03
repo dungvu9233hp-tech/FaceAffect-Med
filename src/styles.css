@@ -145,3 +145,20 @@ details summary { cursor: pointer; }
   .topbar { flex-wrap: wrap; gap: 10px; }
   .pill { display: none; }
 }
+
+.model-status { margin-top: 12px; }
+.model-status .meter span { background: var(--accent); }
+.model-status .hint { display: block; margin-top: 4px; }
+@media (max-width: 600px) {
+  main { padding: 12px; }
+  .tabs { order: 3; flex: 1 1 100%; overflow-x: auto; }
+  .topbar { padding: 8px 12px; }
+  .tabs button { padding: 8px 10px; white-space: nowrap; }
+  .now-row { grid-template-columns: 1fr 1fr; }
+  .bars.two-col, .bars.au { grid-template-columns: 1fr; }
+  .bar { grid-template-columns: 8.5em 1fr 2.4em; }
+  .live-actions button { padding: 8px 10px; }
+  .metrics { grid-template-columns: 1fr 1fr; }
+  .table { font-size: 13px; }
+  #view-review .live-head .row button { padding: 6px 10px; font-size: 13px; }
+}

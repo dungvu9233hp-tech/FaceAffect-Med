@@ -11,6 +11,7 @@ import { syntheticAt } from '../core/synthetic';
 import { EmotionModel, EMOTION_MODELS } from '../engine/emotion';
 import { assessQuality, measureCrop } from '../engine/quality';
 import { FaceSelector, LANDMARKER_VERSION, createLandmarker, faceBox, poseFromMatrix } from '../engine/vision';
+import { fmtMB, isMobile, onProgress } from '../engine/loader';
 import { SessionRecord, newId } from '../storage';
 import { labelVi } from '../export';
 import { Point, drawRolling, drawVA } from './charts';
@@ -121,21 +122,34 @@ export class LiveSession {
   async start() {
     this.initPanels();
     this.status('Đang khởi động…');
+    const mobile = isMobile();
+    const off = onProgress((p) => {
+      if (!p.done && p.total > 0) this.status(`Đang tải model ${fmtMB(p.loaded)} / ${fmtMB(p.total)} (${Math.round((100 * p.loaded) / p.total)}%)`);
+    });
     try {
-      if (this.opts.source !== 'demo') {
-        if (this.opts.source === 'image') landmarkerImage ??= await createLandmarker('IMAGE', (s) => this.status(s));
-        else landmarkerVideo ??= await createLandmarker('VIDEO', (s) => this.status(s));
-      }
-      if (this.opts.source !== 'demo') try {
-        this.emotion = await getEmotion(this.cfg, (s) => this.status(s));
-      } catch (e) {
-        console.warn('Emotion model', e);
-        this.status('Không tải được model cảm xúc – tiếp tục chỉ với blendshape');
-      }
+      // tải MediaPipe và model cảm xúc song song
+      const vision =
+        this.opts.source === 'demo'
+          ? Promise.resolve()
+          : this.opts.source === 'image'
+            ? (async () => void (landmarkerImage ??= await createLandmarker('IMAGE', (s) => this.status(s), mobile)))()
+            : (async () => void (landmarkerVideo ??= await createLandmarker('VIDEO', (s) => this.status(s), mobile)))();
+      const emo =
+        this.opts.source === 'demo'
+          ? Promise.resolve(null)
+          : getEmotion(this.cfg, () => {}).catch((e) => {
+              console.warn('Emotion model', e);
+              return null;
+            });
+      const [, em] = await Promise.all([vision, emo]);
+      this.emotion = em;
+      if (!em && this.opts.source !== 'demo') this.status('Không tải được model cảm xúc – tiếp tục chỉ với blendshape');
     } catch (e) {
+      off();
       this.status(`Lỗi tải model: ${(e as Error).message}`);
       return;
     }
+    off();
     this.running = true;
     if (this.opts.source === 'camera') await this.startCamera();
     else if (this.opts.source === 'video') await this.startVideo();
@@ -145,7 +159,7 @@ export class LiveSession {
 
   private async startCamera() {
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }, audio: false });
+      this.stream = await navigator.mediaDevices.getUserMedia({ video: isMobile() ? { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' } : { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }, audio: false });
     } catch (e) {
       this.status(`Không mở được camera: ${(e as Error).message}`);
       this.running = false;

@@ -1,14 +1,25 @@
 import * as ort from 'onnxruntime-web/wasm';
 import { EMOTIONS, EmotionProbs } from '../core/classify';
 import { EmotionOut } from '../core/analyzer';
+import { fetchBytes } from './loader';
+import ortWasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
 
 const BASE = import.meta.env.BASE_URL;
 
 export const EMOTION_MODELS = {
-  enet_b0_8_va_mtl: { file: 'enet_b0_8_va_mtl.onnx', size: 224, label: 'HSEmotion EfficientNet-B0 (8 cảm xúc + valence/arousal)' },
-  mbf_va_mtl: { file: 'mbf_va_mtl.onnx', size: 112, label: 'HSEmotion MobileFaceNet (nhanh, 8 cảm xúc + V/A)' },
+  enet_b0_8_va_mtl: { file: 'enet_b0_8_va_mtl.onnx', bytes: 16_049_834, size: 224, label: 'HSEmotion EfficientNet-B0 (8 cảm xúc + valence/arousal)' },
+  mbf_va_mtl: { file: 'mbf_va_mtl.onnx', bytes: 8_251_681, size: 112, label: 'HSEmotion MobileFaceNet (nhanh, 8 cảm xúc + V/A)' },
 } as const;
 export type EmotionModelId = keyof typeof EMOTION_MODELS;
+
+/** Tải trước (song song) runtime ONNX WASM và trọng số model cảm xúc */
+export function preloadEmotion(id: EmotionModelId) {
+  const runtime = fetchBytes(ortWasmUrl, 14_850_000);
+  const model = fetchBytes(`${BASE}models/${EMOTION_MODELS[id].file}`, EMOTION_MODELS[id].bytes);
+  runtime.catch(() => {});
+  model.catch(() => {});
+  return { runtime, model };
+}
 
 const MEAN = [0.485, 0.456, 0.406];
 const STD = [0.229, 0.224, 0.225];
@@ -27,8 +38,11 @@ export class EmotionModel {
   }
 
   async load() {
+    const { runtime, model } = preloadEmotion(this.id);
     ort.env.wasm.numThreads = 1; // GitHub Pages không có COOP/COEP → không dùng đa luồng
-    this.session = await ort.InferenceSession.create(`${BASE}models/${EMOTION_MODELS[this.id].file}`, {
+    const rt = await runtime;
+    if (!ort.env.wasm.wasmBinary) ort.env.wasm.wasmBinary = rt.slice().buffer as ArrayBuffer;
+    this.session = await ort.InferenceSession.create(await model, {
       executionProviders: ['wasm'],
       graphOptimizationLevel: 'all',
     });

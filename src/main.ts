@@ -1,5 +1,8 @@
 import './styles.css';
-import { DEFAULT_CONFIG, deepMerge, loadConfig, saveConfig, Config } from './core/config';
+import { DEFAULT_CONFIG, deepMerge, loadConfig, mobileDefaults, saveConfig, Config } from './core/config';
+import { fmtMB, isMobile, onProgress } from './engine/loader';
+import { preloadLandmarker } from './engine/vision';
+import { preloadEmotion } from './engine/emotion';
 import { Mode } from './core/analyzer';
 import { LiveSession } from './ui/live';
 import { renderReview, renderSessionList } from './ui/sessions';
@@ -7,7 +10,8 @@ import { saveSession } from './storage';
 import { aboutHtml } from './ui/about';
 import { EmotionModel } from './engine/emotion';
 
-let cfg: Config = loadConfig();
+const MOBILE = isMobile();
+let cfg: Config = loadConfig(MOBILE);
 let live: LiveSession | null = null;
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -94,7 +98,7 @@ $('set-save').onclick = () => {
   }
 };
 $('set-reset').onclick = () => {
-  cfg = structuredClone(DEFAULT_CONFIG);
+  cfg = MOBILE ? mobileDefaults() : structuredClone(DEFAULT_CONFIG);
   saveConfig(cfg);
   fillSettings();
   $('set-msg').textContent = 'Đã khôi phục mặc định.';
@@ -102,6 +106,30 @@ $('set-reset').onclick = () => {
 
 $('about').innerHTML = aboutHtml();
 show('start');
+
+// ---- Tải trước model ngay khi mở trang (song song, có tiến độ); lần sau lấy từ bộ nhớ đệm
+function preload() {
+  preloadLandmarker();
+  preloadEmotion(cfg.emotionModel);
+}
+onProgress((p) => {
+  const bar = $('model-bar');
+  const st = $('model-status');
+  if (!p.total) return;
+  const pct = Math.round((100 * p.loaded) / p.total);
+  bar.style.width = `${p.done ? 100 : pct}%`;
+  st.textContent = p.error
+    ? `Lỗi tải model: ${p.error}. Kiểm tra mạng rồi tải lại trang.`
+    : p.done
+      ? `Model đã sẵn sàng ✓ (${fmtMB(p.total)}${MOBILE ? ', bản nhẹ cho điện thoại' : ''})`
+      : `Đang tải trước model ${fmtMB(p.loaded)} / ${fmtMB(p.total)} (${pct}%) – có thể điền thông tin trong lúc chờ`;
+});
+const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+if (conn?.saveData) $('model-status').textContent = 'Chế độ tiết kiệm dữ liệu: model sẽ tải khi bấm Bắt đầu.';
+else setTimeout(preload, 300);
+
+if ('serviceWorker' in navigator && import.meta.env.PROD)
+  navigator.serviceWorker.register(`./sw.js?v=${__APP_VERSION__}`).catch((e) => console.warn('SW', e));
 
 // Kiểm tra nhanh cho CI/headless: window.__selfTest()
 (window as unknown as Record<string, unknown>).__selfTest = async () => {
