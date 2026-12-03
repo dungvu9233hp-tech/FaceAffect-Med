@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="FaceAffect-Med – phân tích biểu cảm khuôn mặt bệnh nhân bằng MediaPipe và model AI có sẵn" />
+    <title>FaceAffect-Med · Phân tích biểu cảm khuôn mặt</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%230f766e'/%3E%3Ccircle cx='11' cy='13' r='2' fill='white'/%3E%3Ccircle cx='21' cy='13' r='2' fill='white'/%3E%3Cpath d='M10 20q6 6 12 0' stroke='white' stroke-width='2.2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo" aria-hidden="true"></span>
+        <div>
+          <strong>FaceAffect-Med</strong>
+          <small>Phân tích biểu cảm khuôn mặt bệnh nhân</small>
+        </div>
+      </div>
+      <nav class="tabs" aria-label="Điều hướng">
+        <button data-view="start" class="active">Phiên đo mới</button>
+        <button data-view="sessions">Hồ sơ phiên</button>
+        <button data-view="settings">Cấu hình</button>
+        <button data-view="about">Giới thiệu</button>
+      </nav>
+      <span class="pill" title="SaMD hỗ trợ ra quyết định">Hỗ trợ · không thay thế chẩn đoán</span>
+    </header>
+
+    <main>
+      <!-- BẮT ĐẦU PHIÊN -->
+      <section id="view-start" class="view active">
+        <div class="start-grid">
+          <form id="start-form" class="card" autocomplete="off">
+            <h1>Bắt đầu phiên đo</h1>
+            <label>Mã bệnh nhân / mã bệnh án
+              <input name="patientId" required placeholder="VD: BN-2026-00123" />
+            </label>
+            <label>Chế độ
+              <select name="mode">
+                <option value="monitor">Theo dõi liên tục (cảm xúc, cười, mếu, đau)</option>
+                <option value="smileTest">Bài kiểm tra cười (3 lần)</option>
+                <option value="palsyTest">Bài kiểm tra liệt mặt (5 động tác)</option>
+                <option value="neonatal">Trẻ sơ sinh (NFCS)</option>
+              </select>
+            </label>
+            <fieldset class="sources">
+              <legend>Nguồn hình ảnh</legend>
+              <label class="chip"><input type="radio" name="source" value="camera" checked /> Camera</label>
+              <label class="chip"><input type="radio" name="source" value="video" /> Video tải lên</label>
+              <label class="chip"><input type="radio" name="source" value="image" /> Ảnh</label>
+              <label class="chip"><input type="radio" name="source" value="demo" /> Demo (dữ liệu tổng hợp)</label>
+            </fieldset>
+            <label id="file-row" class="hidden">Tệp
+              <input type="file" name="file" accept="video/*,image/*" />
+            </label>
+            <fieldset class="consent">
+              <legend>Đồng ý của bệnh nhân / người giám hộ</legend>
+              <label><input type="checkbox" name="cAnalysis" required /> Đồng ý phân tích hình ảnh khuôn mặt (bắt buộc)</label>
+              <label><input type="checkbox" name="cResearch" /> Đồng ý dùng dữ liệu ẩn danh cho nghiên cứu</label>
+              <label>Người ký <input name="signedBy" placeholder="Họ tên bệnh nhân hoặc người giám hộ" /></label>
+            </fieldset>
+            <label class="inline"><input type="checkbox" name="skipBaseline" /> Bỏ qua hiệu chuẩn 10 s mặt trung tính</label>
+            <button class="primary" type="submit">Bắt đầu</button>
+            <p class="hint">Video không rời khỏi máy: mọi xử lý chạy ngay trong trình duyệt. Lần đầu sẽ tải khoảng 20 MB model.</p>
+          </form>
+          <div class="card explain">
+            <h2>Ứng dụng đo những gì</h2>
+            <ul class="feature-list">
+              <li><b>8 cảm xúc + valence/arousal</b> (HSEmotion, AffectNet)</li>
+              <li><b>20 Action Unit</b> từ 52 blendshape MediaPipe</li>
+              <li><b>6 kiểu cười</b>: Duchenne, xã giao, gượng, khẩy, ngượng, cười lớn</li>
+              <li><b>6 kiểu mếu</b>: sắp khóc, buồn, nén khóc, đau, bĩu môi, khó chịu</li>
+              <li><b>Đau PSPI</b>, bất đối xứng mặt, hypomimia, NFCS sơ sinh</li>
+              <li>Cảnh báo đau / sắp khóc, báo cáo PDF, xuất CSV, HL7 FHIR</li>
+            </ul>
+            <p class="hint">Không huấn luyện model: chỉ dùng model có sẵn, trọng số gốc. Ngưỡng luật chỉnh trong mục Cấu hình.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- PHIÊN TRỰC TIẾP -->
+      <section id="view-live" class="view">
+        <div class="live-head">
+          <div><b id="live-patient"></b> · <span id="live-mode"></span> · <span id="live-clock">00:00</span></div>
+          <div class="live-actions">
+            <button id="btn-overlay" class="ghost">Ẩn lưới mặt</button>
+            <button id="btn-stop" class="danger">Kết thúc &amp; lưu</button>
+          </div>
+        </div>
+        <div id="alert-bar" class="alert-bar"></div>
+        <div class="live-grid">
+          <div class="stage-col">
+            <div class="stage">
+              <video id="video" playsinline muted></video>
+              <canvas id="overlay"></canvas>
+              <div id="stage-status" class="stage-status">Đang khởi động…</div>
+              <div id="protocol" class="protocol hidden"></div>
+            </div>
+            <div class="quality" id="quality"></div>
+            <div class="card chart-card">
+              <div class="chart-legend">
+                <span><i style="background:var(--c-val)"></i>Valence</span>
+                <span><i style="background:var(--c-smile)"></i>Cười</span>
+                <span><i style="background:var(--c-grim)"></i>Mếu</span>
+                <span><i style="background:var(--c-pain)"></i>PSPI/16</span>
+                <small>60 giây gần nhất</small>
+              </div>
+              <canvas id="live-chart" height="150"></canvas>
+            </div>
+          </div>
+          <div class="side-col">
+            <div class="card now">
+              <div class="now-row">
+                <div>
+                  <div class="k">Cảm xúc</div>
+                  <div class="v" id="now-emotion">—</div>
+                </div>
+                <div>
+                  <div class="k">Biểu cảm</div>
+                  <div class="v" id="now-expr">—</div>
+                </div>
+                <div class="pspi">
+                  <div class="k">PSPI</div>
+                  <div class="v" id="now-pspi">0</div>
+                  <div class="meter"><span id="pspi-bar"></span></div>
+                </div>
+              </div>
+              <div id="emo-bars" class="bars"></div>
+              <div class="va">
+                <canvas id="va-canvas" width="120" height="120" aria-label="Valence–arousal"></canvas>
+                <div class="va-text">
+                  <div>Valence <b id="val">—</b></div>
+                  <div>Arousal <b id="aro">—</b></div>
+                  <div>Bất đối xứng <b id="asym">—</b></div>
+                  <div id="nfcs-row" class="hidden">NFCS <b id="nfcs">—</b>/8</div>
+                </div>
+              </div>
+            </div>
+            <div class="card">
+              <div class="k">Kiểu cười / kiểu mếu (điểm khung hiện tại)</div>
+              <div id="type-bars" class="bars two-col"></div>
+            </div>
+            <div class="card">
+              <details>
+                <summary class="k">Action Unit (0–5)</summary>
+                <div id="au-bars" class="bars au"></div>
+              </details>
+            </div>
+            <div class="card">
+              <div class="k">Sự kiện</div>
+              <ol id="event-log" class="event-log"></ol>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- DANH SÁCH PHIÊN -->
+      <section id="view-sessions" class="view">
+        <div class="card">
+          <div class="row-between">
+            <h1>Hồ sơ phiên</h1>
+            <input id="filter" placeholder="Lọc theo mã bệnh nhân" />
+          </div>
+          <table class="table" id="session-table"></table>
+          <p class="hint">Dữ liệu lưu cục bộ trong trình duyệt này (IndexedDB). Không có video gốc nào được lưu.</p>
+        </div>
+      </section>
+
+      <!-- XEM LẠI PHIÊN -->
+      <section id="view-review" class="view">
+        <div id="review"></div>
+      </section>
+
+      <!-- CẤU HÌNH -->
+      <section id="view-settings" class="view">
+        <div class="card">
+          <h1>Cấu hình</h1>
+          <div class="settings-grid">
+            <label>Model cảm xúc
+              <select id="set-model">
+                <option value="enet_b0_8_va_mtl">HSEmotion EfficientNet-B0 (chính xác hơn, 16 MB)</option>
+                <option value="mbf_va_mtl">HSEmotion MobileFaceNet (nhanh hơn, 8 MB)</option>
+              </select>
+            </label>
+            <label class="inline"><input type="checkbox" id="set-sound" /> Âm thanh cảnh báo</label>
+            <label>Ngưỡng cảnh báo PSPI <input type="number" id="set-pspi" min="1" max="16" step="0.5" /></label>
+          </div>
+          <label>Toàn bộ ngưỡng luật (JSON). Đây là tham số cấu hình, không phải huấn luyện.
+            <textarea id="set-json" rows="22" spellcheck="false"></textarea>
+          </label>
+          <div class="row">
+            <button id="set-save" class="primary">Lưu</button>
+            <button id="set-reset" class="ghost">Khôi phục mặc định</button>
+            <span id="set-msg" class="hint"></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- GIỚI THIỆU -->
+      <section id="view-about" class="view">
+        <div class="card prose" id="about"></div>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

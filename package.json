@@ -1,0 +1,25 @@
+{
+  "name": "faceaffect-med",
+  "version": "1.0.0",
+  "description": "Phân tích biểu cảm khuôn mặt bệnh nhân (MediaPipe + HSEmotion): kiểu cười, kiểu mếu, PSPI",
+  "scripts": {
+    "postinstall": "node scripts/copy-vendor.mjs",
+    "dev": "vite",
+    "build": "node scripts/copy-vendor.mjs && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^6.4.6",
+    "vitest": "^3.2.7"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "^1.2.3",
+    "onnxruntime-web": "^1.31.1"
+  },
+  "private": true,
+  "type": "module"
+}
